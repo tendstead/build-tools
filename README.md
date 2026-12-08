@@ -36,6 +36,37 @@ uses the caller's `GITHUB_TOKEN` and builds from the root of its checkout. For
 serialized releases, use a workflow-level concurrency group such as
 `release-${{ github.repository }}` with `cancel-in-progress: false`.
 
+## Merge Dependabot updates after CI
+
+Add this workflow to the app repository's default branch. Set `workflows` to
+the name of its pull request CI workflow and replace `<full-commit-sha>` with
+the reviewed Build Tools commit.
+
+```yaml
+name: Merge Dependabot updates
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: tendstead/build-tools/.github/workflows/dependabot-merge.yml@<full-commit-sha>
+    with:
+      merge-method: merge
+```
+
+The shared workflow verifies that CI passed for the current head of an open,
+non-draft Dependabot PR from the same repository into its default branch.
+GitHub applies the app repository's branch rules when processing the merge.
+Use `merge` to retain the original commit signatures, or set `squash` or
+`rebase` if that matches the app repository's merge policy.
+
 ## Checks and provenance
 
 Run the release tests with Node.js 24:
