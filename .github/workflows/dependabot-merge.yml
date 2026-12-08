@@ -1,0 +1,58 @@
+name: Merge Dependabot updates
+on:
+  workflow_call:
+    inputs:
+      merge-method:
+        description: GitHub merge method to use for eligible Dependabot pull requests.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Merge the checked Dependabot commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
+          TARGET_BRANCH: ${{ github.event.repository.default_branch }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+        run: |
+          case "$MERGE_METHOD" in
+            merge|squash|rebase) ;;
+            *) echo "Invalid merge method" >&2; exit 1 ;;
+          esac
+
+          pr_number=$(jq -r --arg sha "$CHECKED_SHA" --arg target "$TARGET_BRANCH" '
+            [.workflow_run.pull_requests[]? | select(.base.ref == $target and .head.sha == $sha)]
+            | if length == 1 then .[0].number else empty end
+          ' "$GITHUB_EVENT_PATH")
+          if [[ -z "$pr_number" ]]; then
+            exit 0
+          fi
+
+          eligible=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr_number" |
+            jq -r --arg sha "$CHECKED_SHA" --arg target "$TARGET_BRANCH" --arg repo "$GITHUB_REPOSITORY" '
+              .user.login == "dependabot[bot]" and .state == "open" and (.draft == false) and
+              .base.ref == $target and .base.repo.full_name == $repo and
+              .head.repo.full_name == $repo and .head.sha == $sha
+            ')
+          if [[ "$eligible" != true ]]; then
+            exit 0
+          fi
+
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$pr_number/merge" \
+            -f merge_method="$MERGE_METHOD" -f sha="$CHECKED_SHA" --jq .message
