@@ -1,5 +1,9 @@
 # Tendstead build tools
 
+With Node 24 and npm, run `make deps` to cache Prettier and `make fmt` to
+format the action sources. Both `make check-local` and `make check` run the
+same dependency-free Node tests used by CI.
+
 Shared build, CI, and release tooling for Tendstead projects.
 
 ## Release a container image
