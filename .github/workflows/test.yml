@@ -17,3 +17,4 @@ jobs:
         with:
           node-version: '24'
       - run: node --test actions/ghcr-release/release.test.mjs
+      - run: node --test scripts/create.test.mjs

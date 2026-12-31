@@ -8,5 +8,6 @@ fmt:
 
 check-local:
 	node --test actions/ghcr-release/release.test.mjs
+	node --test scripts/create.test.mjs
 
 check: check-local
