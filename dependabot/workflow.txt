@@ -1,0 +1,33 @@
+# Generated from dependabot/workflow.txt and gate.cjs.
+name: Merge compatible Dependabot updates
+on:
+  workflow_call:
+    inputs:
+      merge-method:
+        required: true
+        type: string
+permissions: {}
+jobs:
+  merge:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+      (inputs.merge-method == 'merge' || inputs.merge-method == 'squash')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      checks: read
+      statuses: read
+      pull-requests: read
+    steps:
+      - name: Validate bot metadata and merge only the checked revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_METHOD: ${{ inputs.merge-method }}
+        run: |
+          cat > "$RUNNER_TEMP/compatible.cjs" <<'GATE'

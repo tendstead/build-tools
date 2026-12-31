@@ -81,3 +81,38 @@ node --test actions/ghcr-release/release.test.mjs
 
 The publisher and its tests come from [Vision Bill PR #22](https://github.com/tendstead/vision-bill/pull/22).
 The repository uses [Elastic License 2.0](LICENSE), copied from Vision Bill.
+
+## Maintain Dependabot
+
+Run `node dependabot/audit.mjs` locally with a maintainer's GitHub CLI account.
+It reports settings and policy drift on default branches, including outstanding
+review branches. It never writes to GitHub. No schedule or organization token
+is required in Actions.
+
+Run `node dependabot/policy.mjs write ../example example Checks REVISION` from
+this checkout. Supply the target repository directory, repository name, exact
+pull request CI workflow name and full reviewed build-tools commit ID. Stage
+new manifests before generation. Use check instead of write to detect drift.
+Only build-tools itself uses local as the revision. For new repositories enable
+the dependency graph, alerts, security updates, secret scanning and push
+protection where supported. Verify the default branch and permitted merge method.
+
+Weekly minor and patch updates are grouped by ecosystem, with separate npm
+development and production groups. Security updates use separate groups.
+TypeScript 7 and later are held. Lookout keeps its joint browser image group.
+Major changes and incomplete metadata require manual review.
+
+The merge workflow runs from the default branch after successful pull request
+CI. It accepts a single verified Dependabot commit from the same repository,
+requires every dependency to be classified as minor or patch, checks the
+current head, mergeability, check runs and commit statuses, and sends the
+checked SHA with the merge. It never executes pull request code. A failed
+or inconclusive check leaves the PR open. Review the shared changes before
+adopting the caller workflows. When editing gate.cjs or workflow.txt, regenerate
+with `node dependabot/policy.mjs write . build-tools Checks local` and run make check.
+
+For an individual new project run `node dependabot/enroll.mjs example`
+from a trusted checkout with the maintainer CLI. This enables and verifies
+repository security settings. It skips paid private secret scanning. Never
+run it with credentials in a pull request. Pass the approved shared revision
+to audit.mjs to flag old merge workflow pins as well.

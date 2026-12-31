@@ -7,6 +7,8 @@ fmt:
 	npm exec --yes --package=prettier@3.10.2 -- prettier --single-quote --write actions/ghcr-release/*.mjs
 
 check-local:
+	node --test dependabot/*.test.mjs
+	node dependabot/policy.mjs check . build-tools Checks local
 	node --test actions/ghcr-release/release.test.mjs
 
 check: check-local

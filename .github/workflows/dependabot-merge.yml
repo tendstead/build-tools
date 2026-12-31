@@ -1,14 +1,12 @@
-name: Merge Dependabot updates
+# Generated from dependabot/workflow.txt and gate.cjs.
+name: Merge compatible Dependabot updates
 on:
   workflow_call:
     inputs:
       merge-method:
-        description: GitHub merge method to use for eligible Dependabot pull requests.
         required: true
         type: string
-
 permissions: {}
-
 jobs:
   merge:
     if: >-
@@ -16,43 +14,136 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+      (inputs.merge-method == 'merge' || inputs.merge-method == 'squash')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
+      checks: read
+      statuses: read
       pull-requests: read
     steps:
-      - name: Merge the checked Dependabot commit
+      - name: Validate bot metadata and merge only the checked revision
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
-          TARGET_BRANCH: ${{ github.event.repository.default_branch }}
           MERGE_METHOD: ${{ inputs.merge-method }}
         run: |
-          case "$MERGE_METHOD" in
-            merge|squash|rebase) ;;
-            *) echo "Invalid merge method" >&2; exit 1 ;;
-          esac
+          cat > "$RUNNER_TEMP/compatible.cjs" <<'GATE'
+          // Runs from the trusted reusable workflow. Never check out a pull request.
+          const { execFileSync } = require('node:child_process');
+          const { readFileSync } = require('node:fs');
 
-          pr_number=$(jq -r --arg sha "$CHECKED_SHA" --arg target "$TARGET_BRANCH" '
-            [.workflow_run.pull_requests[]? | select(.base.ref == $target and .head.sha == $sha)]
-            | if length == 1 then .[0].number else empty end
-          ' "$GITHUB_EVENT_PATH")
-          if [[ -z "$pr_number" ]]; then
-            exit 0
-          fi
+          function compatible(message) {
+            const sections = message.split('\n---\nupdated-dependencies:\n');
+            if (sections.length !== 2) return false;
+            const [list, end, ...extra] = sections[1].split('\n...\n');
+            if (
+              end === undefined ||
+              extra.length ||
+              !list.startsWith('- dependency-name: ')
+            )
+              return false;
+            return list
+              .slice(2)
+              .split('\n- ')
+              .every((entry) => {
+                const lines = entry.split('\n');
+                if (!/^dependency-name: .+/.test(lines.shift())) return false;
+                const updates = lines.filter((line) => line.startsWith('  update-type:'));
+                return (
+                  updates.length === 1 &&
+                  /^  update-type: version-update:semver-(minor|patch)$/.test(
+                    updates[0],
+                  ) &&
+                  lines.every((line) =>
+                    /^  (dependency-version|dependency-type|dependency-group|update-type): .+$/.test(
+                      line,
+                    ),
+                  )
+                );
+              });
+          }
 
-          eligible=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr_number" |
-            jq -r --arg sha "$CHECKED_SHA" --arg target "$TARGET_BRANCH" --arg repo "$GITHUB_REPOSITORY" '
-              .user.login == "dependabot[bot]" and .state == "open" and (.draft == false) and
-              .base.ref == $target and .base.repo.full_name == $repo and
-              .head.repo.full_name == $repo and .head.sha == $sha
-            ')
-          if [[ "$eligible" != true ]]; then
-            exit 0
-          fi
+          function eligible(event, pr, commits, checks, statuses) {
+            const run = event.workflow_run;
+            const repo = event.repository.full_name;
+            const bot = 'dependabot[bot]';
+            return (
+              run.event === 'pull_request' &&
+              run.conclusion === 'success' &&
+              run.head_repository?.full_name === repo &&
+              run.head_branch.startsWith('dependabot/') &&
+              pr.user.login === bot &&
+              pr.state === 'open' &&
+              pr.draft === false &&
+              pr.base.ref === event.repository.default_branch &&
+              pr.base.repo.full_name === repo &&
+              pr.head.repo?.full_name === repo &&
+              pr.head.ref === run.head_branch &&
+              pr.head.sha === run.head_sha &&
+              pr.mergeable_state === 'clean' &&
+              pr.commits === 1 &&
+              commits.length === 1 &&
+              commits[0].sha === run.head_sha &&
+              commits[0].author?.login === bot &&
+              commits[0].commit.verification?.verified === true &&
+              compatible(commits[0].commit.message) &&
+              checks.total_count === checks.check_runs.length &&
+              checks.total_count > 0 &&
+              checks.check_runs.some((c) => c.conclusion === 'success') &&
+              checks.check_runs.every(
+                (c) =>
+                  c.status === 'completed' &&
+                  ['success', 'skipped'].includes(c.conclusion),
+              ) &&
+              (statuses.total_count === 0 || statuses.state === 'success')
+            );
+          }
 
-          gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$pr_number/merge" \
-            -f merge_method="$MERGE_METHOD" -f sha="$CHECKED_SHA" --jq .message
+          function main() {
+            const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            const run = event.workflow_run;
+            const repo = event.repository.full_name;
+            const api = (path, ...args) =>
+              JSON.parse(
+                execFileSync('gh', ['api', 'repos/' + repo + '/' + path, ...args], {
+                  encoding: 'utf8',
+                }),
+              );
+            const prs = api(
+              'pulls?state=open&head=' +
+                encodeURIComponent(event.repository.owner.login + ':' + run.head_branch),
+            );
+            if (prs.length !== 1) return;
+            const path = 'pulls/' + prs[0].number;
+            const pr = api(path);
+            const head = 'commits/' + run.head_sha;
+            if (
+              !eligible(
+                event,
+                pr,
+                api(path + '/commits'),
+                api(head + '/check-runs?per_page=100'),
+                api(head + '/status'),
+              )
+            ) {
+              console.log('Manual review required or checks incomplete.');
+              return;
+            }
+            const result = api(
+              path + '/merge',
+              '--method',
+              'PUT',
+              '-f',
+              'merge_method=' + process.env.MERGE_METHOD,
+              '-f',
+              'sha=' + run.head_sha,
+            );
+            if (!result.merged) throw Error('Merge declined');
+          }
+          if (require.main === module) main();
+          module.exports = { compatible, eligible };
+          GATE
+          node "$RUNNER_TEMP/compatible.cjs"
