@@ -82,3 +82,32 @@ test('only the exact signed bot head with passing checks may merge', () => {
     assert.equal(gate.eligible(...modified), false);
   }
 });
+test('security updates require matching package and stable same-major upgrades', () => {
+  const message =
+    'Bumps [demo](https://example.org/demo) from 2.3.4 to 2.4.0.\n\n---\nupdated-dependencies:\n- dependency-name: demo\n  dependency-version: 2.4.0\n  dependency-type: indirect\n...\n';
+  assert.ok(gate.compatible(message));
+  for (const before of ['1.3.4', '2.3.4-beta', '2.4.0', '2.5.0', 'unknown'])
+    assert.equal(gate.compatible(message.replace('2.3.4', before)), false);
+  assert.equal(
+    gate.compatible(message.replace('name: demo', 'name: other')),
+    false,
+  );
+  assert.equal(
+    gate.compatible(message.replace('version: 2.4.0', 'version: 2.4.1')),
+    false,
+  );
+  const grouped = message
+    .replace(
+      'Bumps [demo](https://example.org/demo) from 2.3.4 to 2.4.0.',
+      'Updates `demo` from 2.3.4 to 2.4.0\nUpdates `other` from 1.0.0 to 1.0.1',
+    )
+    .replace(
+      '\n...',
+      '\n- dependency-name: other\n  dependency-version: 1.0.1\n...',
+    );
+  assert.ok(gate.compatible(grouped));
+  assert.equal(
+    gate.compatible(grouped.replace('from 1.0.0', 'from 0.1.0')),
+    false,
+  );
+});

@@ -100,6 +100,8 @@ protection where supported. Verify the default branch and permitted merge method
 Weekly minor and patch updates are grouped by ecosystem, with separate npm
 development and production groups. Security updates use separate groups.
 TypeScript 7 and later are held. Lookout keeps its joint browser image group.
+When security updates omit update-type, the guard requires exactly one
+matching stable same-major increase per package in the verified commit.
 Major changes and incomplete metadata require manual review.
 
 The merge workflow runs from the default branch after successful pull request

@@ -2,6 +2,30 @@
 const { execFileSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 
+// Security fixes can omit update-type. Match the precise bot-generated line
+// for this package and target version, never an editable PR title or body.
+function measuredUpgrade(summary, name, version) {
+  const clean = (s) => s?.replace(/^"([^"]+)"$/, '$1');
+  const matches = [];
+  for (const line of summary.split('\n')) {
+    const m =
+      line.match(
+        /^Bumps \[([^\]]+)\]\(https:\/\/[^\s)]+\) from (\S+) to (\S+)\.$/,
+      ) || line.match(/^Updates `([^`]+)` from (\S+) to (\S+)$/);
+    if (m && m[1] === clean(name)) matches.push(m);
+  }
+  if (matches.length !== 1) return false;
+  const [, , before, after] = matches[0];
+  const semver = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+  if (after !== clean(version) || !semver.test(before) || !semver.test(after))
+    return false;
+  const [, a, b, c] = before.match(semver);
+  const [, x, y, z] = after.match(semver);
+  return (
+    a === x && (BigInt(y) > BigInt(b) || (y === b && BigInt(z) > BigInt(c)))
+  );
+}
+
 function compatible(message) {
   const sections = message.split('\n---\nupdated-dependencies:\n');
   if (sections.length !== 2) return false;
@@ -17,13 +41,24 @@ function compatible(message) {
     .split('\n- ')
     .every((entry) => {
       const lines = entry.split('\n');
-      if (!/^dependency-name: .+/.test(lines.shift())) return false;
+      const name = lines.shift().match(/^dependency-name: (.+)$/)?.[1];
+      if (!name) return false;
+      const versions = lines.filter((line) =>
+        line.startsWith('  dependency-version: '),
+      );
       const updates = lines.filter((line) => line.startsWith('  update-type:'));
       return (
-        updates.length === 1 &&
-        /^  update-type: version-update:semver-(minor|patch)$/.test(
-          updates[0],
-        ) &&
+        (updates.length === 1
+          ? /^  update-type: version-update:semver-(minor|patch)$/.test(
+              updates[0],
+            )
+          : updates.length === 0 &&
+            versions.length === 1 &&
+            measuredUpgrade(
+              sections[0],
+              name,
+              versions[0].slice('  dependency-version: '.length),
+            )) &&
         lines.every((line) =>
           /^  (dependency-version|dependency-type|dependency-group|update-type): .+$/.test(
             line,
