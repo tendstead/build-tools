@@ -1,0 +1,6 @@
+{
+ "name":"__SLUG__","private":true,"type":"module",
+ "scripts":{"build":"vite build"},
+ "dependencies":{"@tendstead/ui":"0.4.0","svelte":"5.64.0"},
+ "devDependencies":{"@sveltejs/vite-plugin-svelte":"7.4.0","vite":"8.4.6","typescript":"6.0.3"}
+}

@@ -81,3 +81,13 @@ node --test actions/ghcr-release/release.test.mjs
 
 The publisher and its tests come from [Vision Bill PR #22](https://github.com/tendstead/vision-bill/pull/22).
 The repository uses [Elastic License 2.0](LICENSE), copied from Vision Bill.
+
+## Start a service
+
+From the parent directory for a new checkout, run
+`node path/to/build-tools/templates/create.mjs garden-log "Garden Log"`.
+This writes a new directory without initializing Git, contacting GitHub or
+overwriting existing work. Use Node 24 or newer. The starter includes a
+Go server, PostgreSQL readiness, optional private metrics, Svelte status page,
+container build and shared release workflow. Authentication and domain data
+must be designed before making the application available to users.

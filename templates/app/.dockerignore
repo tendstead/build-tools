@@ -1,0 +1,10 @@
+**
+!go.mod
+!go.sum
+!*.go
+!web/
+!web/*.ts
+!web/*.js
+!web/*.svelte
+!web/*.html
+!web/package*.json
