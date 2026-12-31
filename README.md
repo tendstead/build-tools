@@ -110,8 +110,13 @@ requires every dependency to be classified as minor or patch, checks the
 current head, mergeability, check runs and commit statuses, and sends the
 checked SHA with the merge. It never executes pull request code. A failed
 or inconclusive check leaves the PR open. Review the shared changes before
-adopting the caller workflows. When editing gate.cjs or workflow.txt, regenerate
-with `node dependabot/policy.mjs write . build-tools Checks local` and run make check.
+adopting the caller workflows.
+
+The reusable workflow checks out only trusted build-tools code at its own
+commit (`job.workflow_sha`) and runs `dependabot/gate.cjs` directly. If the
+commit is unavailable, the job fails before checkout. Edit the workflow or
+gate directly and run `make check`. The policy generator only writes the
+Dependabot configuration and caller workflow.
 
 For an individual new project run `node dependabot/enroll.mjs example`
 from a trusted checkout with the maintainer CLI. This enables and verifies

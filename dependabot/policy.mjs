@@ -116,21 +116,6 @@ export function caller(name, ref, method = 'squash') {
   ].join('\n');
 }
 
-export function workflow() {
-  const code = readFileSync(
-    new URL('./gate.cjs', import.meta.url),
-    'utf8',
-  ).trimEnd();
-  return (
-    readFileSync(new URL('./workflow.txt', import.meta.url), 'utf8') +
-    code
-      .split('\n')
-      .map((l) => (l ? '          ' + l : ''))
-      .join('\n') +
-    '\n          GATE\n          node "$RUNNER_TEMP/compatible.cjs"\n'
-  );
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [mode, root, repo, ci, ref] = process.argv.slice(2);
   if (!['check', 'write'].includes(mode) || !root || !repo || !ci || !ref)
@@ -152,8 +137,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       repo === 'lookout' || repo === 'stories' ? 'merge' : 'squash',
     ),
   };
-  if (repo === 'build-tools')
-    outputs['.github/workflows/dependabot-merge.yml'] = workflow();
   for (const [file, text] of Object.entries(outputs)) {
     const target = resolve(root, file);
     if (mode === 'write') {

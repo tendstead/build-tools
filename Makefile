@@ -1,10 +1,10 @@
 .PHONY: deps fmt check-local check
 deps:
 	node --version
-	npm exec --yes --package=prettier@3.10.2 -- prettier --version
+	npm exec --yes --package=prettier@3.10.3 -- prettier --version
 
 fmt:
-	npm exec --yes --package=prettier@3.10.2 -- prettier --single-quote --write actions/ghcr-release/*.mjs
+	npm exec --yes --package=prettier@3.10.3 -- prettier --single-quote --write actions/ghcr-release/*.mjs
 
 check-local:
 	node --test dependabot/*.test.mjs

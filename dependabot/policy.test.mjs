@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { caller, discover, policy, workflow } from './policy.mjs';
+import { caller, discover, policy } from './policy.mjs';
 
 test('nested manifests, Compose and Dockerfiles are discovered without scaffolds', () => {
   const files = [
@@ -44,6 +45,18 @@ test('the published workflow runs the tested guard without checking out PR code'
     new URL('../.github/workflows/dependabot-merge.yml', import.meta.url),
     'utf8',
   );
-  assert.equal(text, workflow());
-  assert.doesNotMatch(text, /actions\/checkout/);
+  const beforeCheckout = text.split('uses: actions/checkout@')[0];
+  assert.match(beforeCheckout, /WORKFLOW_SHA: \$\{\{ job\.workflow_sha \}\}/);
+  const [, guard] = beforeCheckout.match(/run: '([^']+)'/);
+  const check = (sha) =>
+    spawnSync('bash', ['-c', guard], { env: { WORKFLOW_SHA: sha } }).status;
+  assert.equal(check('b'.repeat(40)), 0);
+  assert.equal(check(''), 1);
+  assert.equal(check('main'), 1);
+  assert.equal(text.match(/uses: actions\/checkout@/g)?.length, 1);
+  assert.match(text, /uses: actions\/checkout@[a-f0-9]{40}\b/);
+  assert.match(text, /^          repository: tendstead\/build-tools$/m);
+  assert.match(text, /^          ref: \$\{\{ job\.workflow_sha \}\}$/m);
+  assert.match(text, /^          persist-credentials: false$/m);
+  assert.match(text, /^        run: node dependabot\/gate\.cjs$/m);
 });
