@@ -3,6 +3,16 @@ import { dirname, resolve, posix } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+// Ignore platform line endings and trailing whitespace, preserving YAML indentation.
+export function matchesPolicy(actual, expected) {
+  const normalize = (s) =>
+    s
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+$/gm, '')
+      .trimEnd();
+  return normalize(actual) === normalize(expected);
+}
+
 export function discover(files) {
   const result = new Map([['github-actions', new Set(['/'])]]);
   for (const file of files) {
@@ -142,7 +152,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (mode === 'write') {
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, text);
-    } else if (!existsSync(target) || readFileSync(target, 'utf8') !== text) {
+    } else if (
+      !existsSync(target) ||
+      !matchesPolicy(readFileSync(target, 'utf8'), text)
+    ) {
       console.error(repo + ' drift: ' + file);
       process.exitCode = 1;
     }

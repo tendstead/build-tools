@@ -102,7 +102,12 @@ development and production groups. Security updates use separate groups.
 TypeScript 7 and later are held. Lookout keeps its joint browser image group.
 When security updates omit update-type, the guard requires exactly one
 matching stable same-major increase per package in the verified commit.
-Major changes and incomplete metadata require manual review.
+For Docker and Compose branches the fallback also recognizes stable image
+tags such as `alpine-2.9.8` or `v1.65.2-noble` when the variant stays the
+same and the summary matches the target version. Major changes and ambiguous
+metadata require manual review. The job logs the first reason it stopped,
+including the dependency number for grouped classifications. Drift checks
+ignore line endings and trailing whitespace but preserve indentation.
 
 The merge workflow runs from the default branch after successful pull request
 CI. It accepts a single verified Dependabot commit from the same repository,

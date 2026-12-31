@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { caller, discover, policy } from './policy.mjs';
+import { caller, discover, matchesPolicy, policy } from './policy.mjs';
 
 test('nested manifests, Compose and Dockerfiles are discovered without scaffolds', () => {
   const files = [
@@ -59,4 +59,14 @@ test('the published workflow runs the tested guard without checking out PR code'
   assert.match(text, /^          ref: \$\{\{ job\.workflow_sha \}\}$/m);
   assert.match(text, /^          persist-credentials: false$/m);
   assert.match(text, /^        run: node dependabot\/gate\.cjs$/m);
+});
+
+test('drift checks tolerate line endings but preserve indentation and policy values', () => {
+  const text = policy(['package.json']);
+  assert.ok(matchesPolicy(text.replaceAll('\n', '  \r\n'), text));
+  assert.ok(matchesPolicy(text.trimEnd(), text));
+  assert.ok(
+    !matchesPolicy(text.replace('    directory:', '  directory:'), text),
+  );
+  assert.ok(!matchesPolicy(text.replace('minor, patch', 'major, patch'), text));
 });

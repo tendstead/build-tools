@@ -1,6 +1,6 @@
 // Run locally using an authenticated maintainer CLI. Read-only and unscheduled.
 import { execFileSync } from 'node:child_process';
-import { policy } from './policy.mjs';
+import { matchesPolicy, policy } from './policy.mjs';
 function gh(...args) {
   return execFileSync('gh', args, {
     encoding: 'utf8',
@@ -50,8 +50,10 @@ for (const { name, isArchived, isPrivate, defaultBranchRef } of repos) {
           ? Buffer.from(api('/contents/' + path).content, 'base64').toString()
           : '';
       if (
-        read('.github/dependabot.yml') !==
-        policy(files, { lookout: name === 'lookout', ui: name === 'ui' })
+        !matchesPolicy(
+          read('.github/dependabot.yml'),
+          policy(files, { lookout: name === 'lookout', ui: name === 'ui' }),
+        )
       )
         issues.push('dependency policy');
       const merge = read('.github/workflows/compatible-dependencies.yml');

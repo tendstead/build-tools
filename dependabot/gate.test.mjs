@@ -13,6 +13,10 @@ test('every update must be classified, including in groups', () => {
   assert.ok(gate.compatible(msg('minor', 'patch')));
   for (const message of [
     msg('major'),
+    msg('minor').replace(
+      '  dependency-type:',
+      '  dependency-version: 2.0.0\n  dependency-type:',
+    ),
     msg('minor', 'major'),
     msg('unknown'),
     msg('patch').replace('update-type', 'other'),
@@ -61,6 +65,21 @@ test('only the exact signed bot head with passing checks may merge', () => {
     { total_count: 0 },
   ];
   assert.ok(gate.eligible(...args));
+  assert.equal(gate.rejectionReason(...args), undefined);
+  for (const [change, expected] of [
+    [(a) => (a[1].head.sha = 'new'), /head changed/],
+    [
+      (a) => (a[2][0].commit.message = msg('patch', 'major')),
+      /Dependency 2: Major/,
+    ],
+    [(a) => (a[3].check_runs[0].status = 'queued'), /still running/],
+    [(a) => (a[3].check_runs[0].conclusion = 'failure'), /Checks failed/],
+    [(a) => (a[4] = { total_count: 1, state: 'pending' }), /statuses pending/],
+  ]) {
+    const changed = structuredClone(args);
+    change(changed);
+    assert.match(gate.rejectionReason(...changed), expected);
+  }
   for (const change of [
     (a) => (a[0].workflow_run.event = 'push'),
     (a) => (a[0].workflow_run.conclusion = 'failure'),
@@ -110,4 +129,33 @@ test('security updates require matching package and stable same-major upgrades',
     gate.compatible(grouped.replace('from 1.0.0', 'from 0.1.0')),
     false,
   );
+});
+
+test('Docker fallback requires matching, stable image variants and targets', () => {
+  const branch = 'dependabot/docker/images';
+  const bump = (from, to, target = to) =>
+    `Bumps denoland/deno from ${from} to ${to}.\n\n---\nupdated-dependencies:\n- dependency-name: denoland/deno\n  dependency-version: ${target}\n  dependency-type: direct:production\n...\n`;
+  for (const [from, to] of [
+    ['alpine-2.9.8', 'alpine-2.9.10'],
+    ['24.1.0-alpine3.23', '24.2.0-alpine3.23'],
+    ['v1.65.2-noble', 'v1.66.1-noble'],
+  ]) {
+    assert.ok(gate.compatible(bump(from, to), branch));
+    assert.ok(!gate.compatible(bump(from, to), 'dependabot/npm_and_yarn/web'));
+  }
+  const stale = bump('1.26.12', '1.27.5', '1.27.4').replace(
+    '  dependency-type:',
+    '  update-type: version-update:semver-minor\n  dependency-type:',
+  );
+  assert.ok(!gate.compatible(stale, branch));
+  assert.ok(gate.compatible(stale.replace('1.27.4', '1.27.5'), branch));
+  for (const args of [
+    ['alpine-2.9.8', 'alpine-2.9.10', 'alpine-2.9.9'],
+    ['alpine-2.9.8', 'alpine-3.0.0'],
+    ['2.9.8-alpine', '2.9.9-bookworm'],
+    ['2.9.8-rc', '2.9.9-rc'],
+    ['2.9.8', '2.9.7'],
+    ['alpine-2.9.8', '2.9.9'],
+  ])
+    assert.ok(!gate.compatible(bump(...args), branch));
 });
