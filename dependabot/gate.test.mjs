@@ -184,3 +184,57 @@ test('repeated Docker summaries must describe the same stable upgrade', () => {
   ])
     assert.ok(!gate.compatible(bad, branch));
 });
+
+test('retry only transient state, rechecking eligibility before another write', async () => {
+  const race = Object.assign(new Error(), {
+    stderr: Buffer.from(
+      'gh: Base branch was modified. Review and try the merge again. (HTTP 405)',
+    ),
+  });
+  const denied = Object.assign(new Error(), {
+    stderr: Buffer.from(
+      'gh: Squash merges are not allowed on this repository. (HTTP 405)',
+    ),
+  });
+  let checks = 0,
+    writes = 0;
+  const wait = async () => {};
+  const write = () => {
+    if (++writes === 1) throw race;
+  };
+  await gate.retry(() => (++checks === 1 ? 'unknown' : undefined), write, wait);
+  assert.deepEqual([checks, writes], [3, 2]);
+  checks = writes = 0;
+  assert.equal(
+    await gate.retry(
+      () => (++checks === 1 ? undefined : 'head changed'),
+      write,
+      wait,
+    ),
+    'head changed',
+  );
+  assert.equal(writes, 1);
+  await assert.rejects(
+    gate.retry(
+      () => undefined,
+      () => {
+        throw denied;
+      },
+      wait,
+    ),
+    denied,
+  );
+  checks = 0;
+  assert.equal(
+    await gate.retry(
+      () => {
+        checks++;
+        return 'unknown';
+      },
+      write,
+      wait,
+    ),
+    'unknown',
+  );
+  assert.equal(checks, 4);
+});
