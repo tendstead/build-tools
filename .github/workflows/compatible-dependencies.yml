@@ -13,4 +13,4 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/dependabot-merge.yml
     with:
-      merge-method: squash
+      merge-method: merge

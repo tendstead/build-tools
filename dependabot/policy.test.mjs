@@ -2,7 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { caller, discover, matchesPolicy, policy } from './policy.mjs';
+import {
+  mergeMethod,
+  caller,
+  discover,
+  matchesPolicy,
+  policy,
+} from './policy.mjs';
 
 test('nested manifests, Compose and Dockerfiles are discovered without scaffolds', () => {
   const files = [
@@ -73,4 +79,10 @@ test('drift checks tolerate line endings but preserve indentation and policy val
     !matchesPolicy(text.replace('    directory:', '  directory:'), text),
   );
   assert.ok(!matchesPolicy(text.replace('minor, patch', 'major, patch'), text));
+});
+
+test('generated callers respect merge-only main rules and existing preferences', () => {
+  for (const repo of ['vision-bill', 'build-tools', 'stories', 'lookout'])
+    assert.equal(mergeMethod(repo), 'merge');
+  assert.equal(mergeMethod('ui'), 'squash');
 });
