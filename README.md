@@ -81,3 +81,50 @@ node --test actions/ghcr-release/release.test.mjs
 
 The publisher and its tests come from [Vision Bill PR #22](https://github.com/tendstead/vision-bill/pull/22).
 The repository uses [Elastic License 2.0](LICENSE), copied from Vision Bill.
+
+## Maintain Dependabot
+
+Run `node dependabot/audit.mjs` locally with a maintainer's GitHub CLI account.
+It reports settings and policy drift on default branches, including outstanding
+review branches. It never writes to GitHub. No schedule or organization token
+is required in Actions.
+
+Run `node dependabot/policy.mjs write ../example example Checks REVISION` from
+this checkout. Supply the target repository directory, repository name, exact
+pull request CI workflow name and full reviewed build-tools commit ID. Stage
+new manifests before generation. Use check instead of write to detect drift.
+Only build-tools itself uses local as the revision. For new repositories enable
+the dependency graph, alerts, security updates, secret scanning and push
+protection where supported. Verify the default branch and permitted merge method.
+
+Weekly minor and patch updates are grouped by ecosystem, with separate npm
+development and production groups. Security updates use separate groups.
+TypeScript 7 and later are held. Lookout keeps its joint browser image group.
+When security updates omit update-type, the guard requires exactly one
+matching stable same-major increase per package in the verified commit.
+For Docker and Compose branches the fallback also recognizes stable image
+tags such as `alpine-2.9.8` or `v1.65.2-noble` when the variant stays the
+same and the summary matches the target version. Major changes and ambiguous
+metadata require manual review. The job logs the first reason it stopped,
+including the dependency number for grouped classifications. Drift checks
+ignore line endings and trailing whitespace but preserve indentation.
+
+The merge workflow runs from the default branch after successful pull request
+CI. It accepts a single verified Dependabot commit from the same repository,
+requires every dependency to be classified as minor or patch, checks the
+current head, mergeability, check runs and commit statuses, and sends the
+checked SHA with the merge. It never executes pull request code. A failed
+or inconclusive check leaves the PR open. Review the shared changes before
+adopting the caller workflows.
+
+The reusable workflow checks out only trusted build-tools code at its own
+commit (`job.workflow_sha`) and runs `dependabot/gate.cjs` directly. If the
+commit is unavailable, the job fails before checkout. Edit the workflow or
+gate directly and run `make check`. The policy generator only writes the
+Dependabot configuration and caller workflow.
+
+For an individual new project run `node dependabot/enroll.mjs example`
+from a trusted checkout with the maintainer CLI. This enables and verifies
+repository security settings. It skips paid private secret scanning. Never
+run it with credentials in a pull request. Pass the approved shared revision
+to audit.mjs to flag old merge workflow pins as well.

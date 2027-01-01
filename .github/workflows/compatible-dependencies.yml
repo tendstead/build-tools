@@ -1,0 +1,16 @@
+name: Compatible dependency updates
+on:
+  workflow_run:
+    workflows: ["Checks"]
+    types: [completed]
+permissions: {}
+jobs:
+  compatible:
+    permissions:
+      checks: read
+      statuses: read
+      contents: write
+      pull-requests: read
+    uses: ./.github/workflows/dependabot-merge.yml
+    with:
+      merge-method: squash
