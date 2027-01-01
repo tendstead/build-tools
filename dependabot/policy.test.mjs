@@ -51,6 +51,10 @@ test('the published workflow runs the tested guard without checking out PR code'
   const check = (sha) =>
     spawnSync('bash', ['-c', guard], { env: { WORKFLOW_SHA: sha } }).status;
   assert.equal(check('b'.repeat(40)), 0);
+  assert.equal(check('a1'.repeat(32)), 0);
+  for (const length of [39, 41, 63, 65])
+    assert.equal(check('a'.repeat(length)), 1);
+  assert.equal(check('a'.repeat(63) + 'g'), 1);
   assert.equal(check(''), 1);
   assert.equal(check('main'), 1);
   assert.equal(text.match(/uses: actions\/checkout@/g)?.length, 1);
