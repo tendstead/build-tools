@@ -206,6 +206,8 @@ export async function allocateVersion(repository, request) {
       bump: request.bump,
       version: nextVersion(baseline, request.bump),
     };
+    if (request.goModule && parts(record.version)[0] >= 2)
+      throw Error("Go v2 and later require a versioned module path");
     if (await repository.create(record)) return record;
   }
   throw Error("Concurrent allocation did not settle; rerun this workflow");
@@ -410,6 +412,7 @@ function buildDigest(metadata) {
 }
 
 export async function runWorkflow({
+  goModule = false,
   env = process.env,
   command = execFileSync,
   build = command === execFileSync ? runBuild : command,
@@ -442,11 +445,63 @@ export async function runWorkflow({
     fetcher,
     retryOptions,
   );
-  const record = await allocateVersion(
-    tagRepository(api, retryOptions),
-    request,
-  );
+  const record = await allocateVersion(tagRepository(api, retryOptions), {
+    ...request,
+    goModule,
+  });
   log(`Reserved v${record.version} for run ${record.run}`);
+  async function publishGitHubRelease(r, imageDigest) {
+    const install = `go get github.com/${request.repository}@v${r.version}`;
+    const reference = `${request.image}@${imageDigest}`;
+    const artifactLine = goModule
+      ? `Install: \`${install}\``
+      : `Digest: \`${reference}\``;
+    const commitLine = `Commit: \`${r.sha}\``;
+    const reconcile = async () => {
+      const existing = await api(`/releases/tags/v${r.version}`);
+      if (!existing) return undefined;
+      const lines = existing.body?.split(/\r?\n/) || [];
+      if (
+        existing.draft ||
+        existing.prerelease ||
+        !lines.includes(artifactLine) ||
+        !lines.includes(commitLine)
+      )
+        throw Error("Existing GitHub release does not match release metadata");
+      return true;
+    };
+    if (await reconcile()) return;
+    log(`Publishing GitHub release v${r.version}`);
+    const notes = await api("/releases/generate-notes", "POST", {
+      tag_name: `v${r.version}`,
+      target_commitish: r.sha,
+    });
+    if (typeof notes?.body !== "string")
+      throw Error("GitHub returned invalid release notes");
+    await retry(
+      () =>
+        api("/releases", "POST", {
+          tag_name: `v${r.version}`,
+          target_commitish: r.sha,
+          name: `v${r.version}`,
+          body: `${notes.body}\n\n${goModule ? "" : `Image: \`${request.image}:${r.version}\`\n`}${artifactLine}\n${commitLine}`,
+          draft: false,
+          prerelease: false,
+          make_latest: goModule ? "legacy" : "false",
+        }),
+      retryOptions,
+      reconcile,
+    );
+  }
+  if (goModule) {
+    await publishGitHubRelease(record);
+    if (env.GITHUB_STEP_SUMMARY)
+      appendFileSync(
+        env.GITHUB_STEP_SUMMARY,
+        `Released **v${record.version}**\n\nCommit: \`${record.sha}\`\n`,
+      );
+    return;
+  }
   const source = `https://github.com/${request.repository}`;
   const digest = await publishRelease(record, {
     async image(r) {
@@ -517,44 +572,7 @@ export async function runWorkflow({
       }
     },
     async release(r, imageDigest) {
-      const reference = `${request.image}@${imageDigest}`;
-      const digestLine = `Digest: \`${reference}\``;
-      const commitLine = `Commit: \`${r.sha}\``;
-      const reconcile = async () => {
-        const existing = await api(`/releases/tags/v${r.version}`);
-        if (!existing) return undefined;
-        const lines = existing.body?.split(/\r?\n/) || [];
-        if (
-          existing.draft ||
-          existing.prerelease ||
-          !lines.includes(digestLine) ||
-          !lines.includes(commitLine)
-        )
-          throw Error("Existing GitHub release does not match published image");
-        return true;
-      };
-      if (await reconcile()) return;
-      log(`Publishing GitHub release v${r.version}`);
-      const notes = await api("/releases/generate-notes", "POST", {
-        tag_name: `v${r.version}`,
-        target_commitish: r.sha,
-      });
-      if (typeof notes?.body !== "string")
-        throw Error("GitHub returned invalid release notes");
-      await retry(
-        () =>
-          api("/releases", "POST", {
-            tag_name: `v${r.version}`,
-            target_commitish: r.sha,
-            name: `v${r.version}`,
-            body: `${notes.body}\n\nImage: \`${request.image}:${r.version}\`\n${digestLine}\n${commitLine}`,
-            draft: false,
-            prerelease: false,
-            make_latest: "false",
-          }),
-        retryOptions,
-        reconcile,
-      );
+      await publishGitHubRelease(r, imageDigest);
     },
   });
   if (env.GITHUB_STEP_SUMMARY)
@@ -564,16 +582,18 @@ export async function runWorkflow({
     );
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  runWorkflow().catch((error) => {
-    // Keep stack frames for diagnosis without logging upstream error bodies or causes.
-    const frames =
-      error.stack?.split("\n").filter((line) => line.startsWith("    at ")) ||
-      [];
-    console.error(
-      [
-        error instanceof SyntaxError ? "Invalid release JSON" : error.message,
-        ...frames,
-      ].join("\n"),
-    );
-    process.exitCode = 1;
-  });
+  runWorkflow({ goModule: process.argv[2] === "--go-module" }).catch(
+    (error) => {
+      // Keep stack frames for diagnosis without logging upstream error bodies or causes.
+      const frames =
+        error.stack?.split("\n").filter((line) => line.startsWith("    at ")) ||
+        [];
+      console.error(
+        [
+          error instanceof SyntaxError ? "Invalid release JSON" : error.message,
+          ...frames,
+        ].join("\n"),
+      );
+      process.exitCode = 1;
+    },
+  );

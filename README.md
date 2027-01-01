@@ -16,6 +16,20 @@ and refuses to overwrite an existing directory. It does not initialize Git,
 copy credentials from the environment, publish a repository or run project code.
 Review generated workflows, metadata and product artwork before publication.
 
+## Release a Go module
+
+For a root module named `github.com/OWNER/REPO` matching its repository, use
+`tendstead/build-tools/actions/go-release@<full-commit-sha>` in the publish
+job shown below. Grant only `contents: write`. Verify the module path and
+run the module checks in the read-only job at the same dispatch commit.
+
+The action shares version allocation, annotated tags, generated notes and
+retry handling with container releases. It skips Docker and GHCR. A first
+`minor` dispatch creates `v0.1.0`. Rerun the same workflow run after a
+partial failure. The tag is visible to Go consumers as soon as it is reserved.
+The action rejects versions from v2 onward because those need a versioned
+module path.
+
 ## Release a container image
 
 The GHCR Action reserves a semantic version, builds and pushes a Linux AMD64
