@@ -159,3 +159,28 @@ test('Docker fallback requires matching, stable image variants and targets', () 
   ])
     assert.ok(!gate.compatible(bump(...args), branch));
 });
+
+test('repeated Docker summaries must describe the same stable upgrade', () => {
+  const branch = 'dependabot/docker/images';
+  const line = 'Updates `golang` from 1.26 to 1.27';
+  const message = [
+    line,
+    line,
+    '---',
+    'updated-dependencies:',
+    '- dependency-name: golang',
+    "  dependency-version: '1.27'",
+    '  update-type: version-update:semver-minor',
+    '...',
+    '',
+  ].join('\n');
+  assert.ok(gate.compatible(message, branch));
+  for (const bad of [
+    message.replace('1.26', '1.25'),
+    message.replaceAll('1.27', '2.27'),
+    message.replaceAll('1.26', '1.26.1'),
+    message.replaceAll('1.27', '1.27-rc'),
+    message.replace("'1.27'", "'1.28'"),
+  ])
+    assert.ok(!gate.compatible(bad, branch));
+});
