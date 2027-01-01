@@ -6,6 +6,16 @@ same dependency-free Node tests used by CI.
 
 Shared build, CI, and release tooling for Tendstead projects.
 
+## Initialize a project
+
+Run `node path/to/build-tools/scripts/create.mjs path/to/source garden-log "Garden Log"`
+from the parent directory for a new project. Use a trusted reference checkout.
+Its committed starter.json names a source slug, title and files array. The
+initializer reads only listed UTF-8 files at HEAD, replaces the two names,
+and refuses to overwrite an existing directory. It does not initialize Git,
+copy credentials from the environment, publish a repository or run project code.
+Review generated workflows, metadata and product artwork before publication.
+
 ## Release a container image
 
 The GHCR Action reserves a semantic version, builds and pushes a Linux AMD64
