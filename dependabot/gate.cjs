@@ -23,7 +23,7 @@ function parseVersion(value, docker) {
 }
 
 function upgradeReason(summary, name, version, docker) {
-  const matches = [];
+  const matches = new Map();
   for (const line of summary.split('\n')) {
     const m =
       line.match(
@@ -31,13 +31,17 @@ function upgradeReason(summary, name, version, docker) {
       ) ||
       line.match(/^Updates `([^`]+)` from (\S+) to (\S+)$/) ||
       (docker && line.match(/^Bumps (\S+) from (\S+) to (\S+)\.$/));
-    if (m && m[1] === clean(name)) matches.push(m);
+    if (m && m[1] === clean(name)) matches.set(docker ? m[0] : matches.size, m);
   }
-  if (matches.length !== 1) return 'Missing or ambiguous version summary';
-  const [, , before, after] = matches[0];
-  if (after !== clean(version)) return 'Summary and metadata targets disagree';
-  const a = parseVersion(before, docker);
-  const b = parseVersion(after, docker);
+  if (matches.size !== 1) return 'Missing or ambiguous version summary';
+  const [, , before, after] = matches.values().next().value;
+  if (after !== clean(version) && !(docker && version === "'" + after + "'"))
+    return 'Summary and metadata targets disagree';
+  // Floating Docker tags must retain the same precision on both sides.
+  const minorTag = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+  const pair = docker && minorTag.test(before) && minorTag.test(after);
+  const a = parseVersion(pair ? before + '.0' : before, docker);
+  const b = parseVersion(pair ? after + '.0' : after, docker);
   if (!a || !b || a.variant !== b.variant)
     return 'Unsupported version or changed image variant';
   if (a.major !== b.major) return 'Major version change';

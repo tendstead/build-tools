@@ -138,3 +138,13 @@ from a trusted checkout with the maintainer CLI. This enables and verifies
 repository security settings. It skips paid private secret scanning. Never
 run it with credentials in a pull request. Pass the approved shared revision
 to audit.mjs to flag old merge workflow pins as well.
+
+### Recheck a Dependabot PR after a workflow fix
+
+After the caller pin lands on the default branch, run
+`node dependabot/reconcile.mjs REPO PR RUN_ID` with the repository name
+and the successful pull request CI run ID. This checks the current bot head,
+signature, version metadata and checks without writing to GitHub. Append
+`--rerun` to replay that CI run. A successful replay can trigger an automatic
+merge through the normal workflow. Recheck overlapping lockfile updates one
+at a time after the preceding PR settles.

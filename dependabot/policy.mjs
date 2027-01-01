@@ -96,6 +96,12 @@ export function policy(files, { lookout = false, ui = false } = {}) {
   return lines.join('\n') + '\n';
 }
 
+export function mergeMethod(repo) {
+  return ['build-tools', 'vision-bill', 'lookout', 'stories'].includes(repo)
+    ? 'merge'
+    : 'squash';
+}
+
 export function caller(name, ref, method = 'squash') {
   if (!/^[a-zA-Z0-9 -]+$/.test(name) || !['squash', 'merge'].includes(method))
     throw Error('Invalid workflow or method');
@@ -144,7 +150,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     '.github/workflows/compatible-dependencies.yml': caller(
       ci,
       ref,
-      repo === 'lookout' || repo === 'stories' ? 'merge' : 'squash',
+      mergeMethod(repo),
     ),
   };
   for (const [file, text] of Object.entries(outputs)) {
