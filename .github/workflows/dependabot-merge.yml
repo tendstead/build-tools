@@ -15,6 +15,9 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
       (inputs.merge-method == 'merge' || inputs.merge-method == 'squash')
+    concurrency:
+      group: dependabot-merge
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

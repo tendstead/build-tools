@@ -141,7 +141,34 @@ function rejectionReason(event, pr, commits, checks, statuses) {
   if (pr.mergeable_state !== 'clean') return 'PR mergeability is not clean';
 }
 
-function main() {
+async function retry(
+  check,
+  write,
+  wait = require('node:timers/promises').setTimeout,
+) {
+  for (let attempt = 0; ; attempt++) {
+    const reason = check();
+    if (reason) {
+      if (reason !== 'unknown' || attempt === 3) return reason;
+    } else {
+      try {
+        write();
+        return;
+      } catch (error) {
+        const message = error.stderr?.toString() || '';
+        if (
+          attempt === 3 ||
+          !message.includes('Base branch was modified') ||
+          !message.includes('HTTP 405')
+        )
+          throw error;
+      }
+    }
+    await wait(2000 * 2 ** attempt);
+  }
+}
+
+async function main() {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const run = event.workflow_run;
   const repo = event.repository.full_name;
@@ -158,32 +185,40 @@ function main() {
   if (prs.length !== 1)
     return console.log('Expected one open PR for this branch.');
   const path = 'pulls/' + prs[0].number;
-  const pr = api(path);
-  const head = 'commits/' + run.head_sha;
-  const reason = rejectionReason(
-    event,
-    pr,
-    api(path + '/commits'),
-    api(head + '/check-runs?per_page=100'),
-    api(head + '/status'),
+  const reason = await retry(
+    () => {
+      const pr = api(path);
+      const head = 'commits/' + run.head_sha;
+      const rejection = rejectionReason(
+        event,
+        pr,
+        api(path + '/commits'),
+        api(head + '/check-runs?per_page=100'),
+        api(head + '/status'),
+      );
+      return rejection === 'PR mergeability is not clean' &&
+        pr.mergeable_state === 'unknown'
+        ? 'unknown'
+        : rejection;
+    },
+    () => {
+      const result = api(
+        path + '/merge',
+        '--method',
+        'PUT',
+        '-f',
+        'merge_method=' + process.env.MERGE_METHOD,
+        '-f',
+        'sha=' + run.head_sha,
+      );
+      if (!result.merged) throw Error('Merge declined');
+    },
   );
-  if (reason) {
-    console.log('Manual review required. ' + reason);
-    return;
-  }
-  const result = api(
-    path + '/merge',
-    '--method',
-    'PUT',
-    '-f',
-    'merge_method=' + process.env.MERGE_METHOD,
-    '-f',
-    'sha=' + run.head_sha,
-  );
-  if (!result.merged) throw Error('Merge declined');
+  if (reason) console.log('Manual review required. ' + reason);
 }
 if (require.main === module) main();
 module.exports = {
+  retry,
   compatible: (...args) => !classificationReason(...args),
   eligible: (...args) => !rejectionReason(...args),
   rejectionReason,

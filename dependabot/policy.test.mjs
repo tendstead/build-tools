@@ -51,6 +51,10 @@ test('the published workflow runs the tested guard without checking out PR code'
     new URL('../.github/workflows/dependabot-merge.yml', import.meta.url),
     'utf8',
   );
+  assert.match(
+    text,
+    /concurrency:\n      group: dependabot-merge\n      queue: max/,
+  );
   const beforeCheckout = text.split('uses: actions/checkout@')[0];
   assert.match(beforeCheckout, /WORKFLOW_SHA: \$\{\{ job\.workflow_sha \}\}/);
   const [, guard] = beforeCheckout.match(/run: '([^']+)'/);
