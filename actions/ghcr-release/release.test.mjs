@@ -667,3 +667,80 @@ test("a successful registry response without a digest cannot be reused", async (
     /invalid digest/,
   );
 });
+
+test("Go module dispatch tags the tested commit once without a registry", async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "module-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = {
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_SHA: sha,
+    GITHUB_RUN_ID: "123",
+    GITHUB_REPOSITORY: "example/lib",
+    GITHUB_EVENT_PATH: join(dir, "event.json"),
+    GITHUB_TOKEN: "test",
+    GITHUB_ACTOR: "actor",
+  };
+  const dispatch = (bump) =>
+    writeFileSync(
+      env.GITHUB_EVENT_PATH,
+      JSON.stringify({
+        repository: { default_branch: "main" },
+        inputs: { bump },
+      }),
+    );
+  dispatch("minor");
+  let refs = [];
+  let tag, published;
+  const options = {
+    goModule: true,
+    env,
+    retryOptions: fastRetry,
+    command: (program) => {
+      assert.equal(program, "git");
+      return sha;
+    },
+    lookup: () => assert.fail("unexpected registry lookup"),
+    api: async (path, method, body) => {
+      switch (path) {
+        case "/git/matching-refs/tags/v":
+          return refs;
+        case "/git/tags":
+          assert.equal(body.object, sha);
+          assert.equal(body.tag, "v0.1.0");
+          tag = { message: body.message, object: { type: "commit", sha } };
+          return { sha: "object" };
+        case "/git/refs":
+          assert.equal(refs.length, 0);
+          refs.push({ ref: body.ref, object: { type: "tag", sha: body.sha } });
+          return {};
+        case "/git/tags/object":
+          return tag;
+        case "/releases/tags/v0.1.0":
+          return published;
+        case "/releases/generate-notes":
+          return { body: "Changes" };
+        case "/releases":
+          assert.equal(published, undefined);
+          published = body;
+          return body;
+        default:
+          assert.fail(path);
+      }
+    },
+  };
+  await release.runWorkflow(options);
+  await release.runWorkflow(options);
+  assert.equal(published.tag_name, "v0.1.0");
+  assert.equal(published.target_commitish, sha);
+  assert.match(published.body, /go get github.com\/example\/lib@v0.1.0/);
+  assert.doesNotMatch(published.body, /ghcr|Digest/);
+  published.body = "unrelated";
+  await assert.rejects(release.runWorkflow(options), /does not match/);
+  refs = [{ ref: "refs/tags/v1.0.0", object: { type: "commit" } }];
+  dispatch("major");
+  await assert.rejects(release.runWorkflow(options), /module path/);
+});

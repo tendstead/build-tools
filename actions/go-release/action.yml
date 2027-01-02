@@ -1,0 +1,15 @@
+name: Publish a Tendstead Go module
+description: Tag a root Go module and publish its GitHub release.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        package-manager-cache: false
+    - name: Publish module tag and GitHub release
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: node "$GITHUB_ACTION_PATH/../ghcr-release/release.mjs" --go-module
